@@ -3,9 +3,24 @@ import { io, Socket } from "socket.io-client";
 type ConnectionListener = (connected: boolean) => void;
 type EventHandler = (data: unknown) => void;
 
+/**
+ * One shared Socket.IO connection for the whole admin app.
+ *
+ * Reconnection model:
+ * - Network drops / backend restarts: Socket.IO's native reconnection keeps
+ *   the socket "active" and retries with backoff on its own.
+ * - Server-denied handshakes (e.g. expired JWT → "Unauthorized"): Socket.IO
+ *   destroys the socket (inactive) and never retries by itself. The bootstrap
+ *   then fetches a fresh token and calls connect() again, which re-opens the
+ *   SAME socket instance — listeners stay attached, nothing is duplicated.
+ * - The handshake `auth` is a callback, so every (re)connection attempt sends
+ *   the latest token without recreating the socket.
+ */
 export class SocketService {
   private socket: Socket | null = null;
+  private socketBaseUrl: string | null = null;
   private token: string | null = null;
+  private lastConnectedState = false;
   private connectionListeners = new Set<ConnectionListener>();
   private eventHandlers = new Map<string, Set<EventHandler>>();
 
@@ -15,15 +30,22 @@ export class SocketService {
       return;
     }
 
-    if (this.socket && this.token === normalizedToken) {
+    this.token = normalizedToken;
+
+    if (this.socket && this.socketBaseUrl === socketBaseUrl) {
+      // Connected or natively reconnecting: the new token is picked up by the
+      // auth callback on the next handshake. Inactive (server-denied or never
+      // opened): re-open the same socket now.
+      if (!this.socket.connected && !this.socket.active) {
+        this.socket.connect();
+      }
       return;
     }
 
     this.detachRegisteredHandlers();
     this.disconnectSocketOnly();
 
-    this.token = normalizedToken;
-
+    this.socketBaseUrl = socketBaseUrl;
     this.socket = io(`${socketBaseUrl}/realtime`, {
       path: "/socket.io",
       // Prefer websocket so long-polling XHR does not compete with heavy HTTP
@@ -32,7 +54,7 @@ export class SocketService {
       upgrade: true,
       rememberUpgrade: true,
       timeout: 20_000,
-      auth: { token: normalizedToken },
+      auth: (callback) => callback({ token: this.token ?? "" }),
       autoConnect: false,
       forceNew: true,
       multiplex: false,
@@ -68,6 +90,7 @@ export class SocketService {
     this.detachRegisteredHandlers();
     this.disconnectSocketOnly();
     this.token = null;
+    this.socketBaseUrl = null;
     this.notifyConnectionListeners(false);
   }
 
@@ -76,6 +99,10 @@ export class SocketService {
     if (!handlers) {
       handlers = new Set<EventHandler>();
       this.eventHandlers.set(event, handlers);
+    }
+
+    if (handlers.has(handler)) {
+      return;
     }
 
     handlers.add(handler);
@@ -102,6 +129,11 @@ export class SocketService {
 
   get isConnected(): boolean {
     return this.socket?.connected ?? false;
+  }
+
+  /** True while Socket.IO is connected or will keep reconnecting on its own. */
+  get isActive(): boolean {
+    return this.socket?.active ?? false;
   }
 
   private attachRegisteredHandlers() {
@@ -139,6 +171,12 @@ export class SocketService {
   }
 
   private notifyConnectionListeners(connected: boolean) {
+    // Repeated connect_error events while reconnecting must not re-render
+    // every subscriber; only report real state changes.
+    if (connected === this.lastConnectedState) {
+      return;
+    }
+    this.lastConnectedState = connected;
     this.connectionListeners.forEach((listener) => listener(connected));
   }
 }

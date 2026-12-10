@@ -2,11 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 
 import {
   ACCESS_TOKEN_KEY,
-  REFRESH_TOKEN_KEY,
   clearSessionCookies,
   resolveApiBaseUrl,
   setTokenCookies,
-  type RefreshedTokens,
+  tryRefreshAccessToken,
 } from "@/lib/auth/server-token";
 
 type RouteContext = {
@@ -99,63 +98,6 @@ async function proxyBackendRequest(
   const response = await toNextResponse(backendResponse);
   setTokenCookies(response, refreshResult.tokens);
   return response;
-}
-
-async function tryRefreshAccessToken(
-  request: NextRequest,
-): Promise<
-  | { kind: "ok"; tokens: RefreshedTokens }
-  | { kind: "rejected" }
-  | { kind: "unavailable" }
-> {
-  const apiBaseUrl = resolveApiBaseUrl();
-  if (!apiBaseUrl) {
-    return { kind: "unavailable" };
-  }
-
-  const refreshToken = request.cookies.get(REFRESH_TOKEN_KEY)?.value;
-  if (!refreshToken) {
-    return { kind: "rejected" };
-  }
-
-  let response: Response;
-  try {
-    response = await fetch(`${apiBaseUrl}/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken }),
-      cache: "no-store",
-    });
-  } catch {
-    return { kind: "unavailable" };
-  }
-
-  if (!response.ok) {
-    // Only treat auth rejection as logout; 5xx keeps the session.
-    if (response.status === 401 || response.status === 403) {
-      return { kind: "rejected" };
-    }
-    return { kind: "unavailable" };
-  }
-
-  const data = await response.json().catch(() => null);
-  const accessToken = data?.data?.accessToken;
-  if (typeof accessToken !== "string" || accessToken.length === 0) {
-    return { kind: "rejected" };
-  }
-
-  const nextRefreshToken =
-    typeof data?.data?.refreshToken === "string"
-      ? data.data.refreshToken
-      : undefined;
-
-  return {
-    kind: "ok",
-    tokens: {
-      accessToken,
-      refreshToken: nextRefreshToken,
-    },
-  };
 }
 
 function buildBackendHeaders(request: NextRequest) {

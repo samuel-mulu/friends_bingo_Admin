@@ -33,34 +33,50 @@ export function resolveApiBaseUrl(): string | null {
   return "http://localhost:3002";
 }
 
-export async function refreshAccessToken(
+export type RefreshAccessTokenResult =
+  | { kind: "ok"; tokens: RefreshedTokens }
+  /** The session is really gone (no refresh cookie, or the API rejected it). */
+  | { kind: "rejected" }
+  /** Temporary failure (API down, network error, 5xx): keep the session. */
+  | { kind: "unavailable" };
+
+export async function tryRefreshAccessToken(
   request: NextRequest,
-): Promise<RefreshedTokens | null> {
+): Promise<RefreshAccessTokenResult> {
   const apiBaseUrl = resolveApiBaseUrl();
   if (!apiBaseUrl) {
-    return null;
+    return { kind: "unavailable" };
   }
 
   const refreshToken = request.cookies.get(REFRESH_TOKEN_KEY)?.value;
   if (!refreshToken) {
-    return null;
+    return { kind: "rejected" };
   }
 
-  const response = await fetch(`${apiBaseUrl}/auth/refresh`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refreshToken }),
-    cache: "no-store",
-  }).catch(() => null);
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
+      cache: "no-store",
+    });
+  } catch {
+    return { kind: "unavailable" };
+  }
 
-  if (!response?.ok) {
-    return null;
+  if (!response.ok) {
+    // Only treat auth rejection as logout; 5xx keeps the session.
+    if (response.status === 401 || response.status === 403) {
+      return { kind: "rejected" };
+    }
+    return { kind: "unavailable" };
   }
 
   const data = await response.json().catch(() => null);
   const accessToken = data?.data?.accessToken;
   if (typeof accessToken !== "string" || accessToken.length === 0) {
-    return null;
+    return { kind: "rejected" };
   }
 
   const nextRefreshToken =
@@ -69,8 +85,11 @@ export async function refreshAccessToken(
       : undefined;
 
   return {
-    accessToken,
-    refreshToken: nextRefreshToken,
+    kind: "ok",
+    tokens: {
+      accessToken,
+      refreshToken: nextRefreshToken,
+    },
   };
 }
 
@@ -110,18 +129,26 @@ export function clearSessionCookies(response: NextResponse): void {
 export async function resolveRealtimeAccessToken(
   request: NextRequest,
   options?: { forceRefresh?: boolean },
-): Promise<{ token: string; refreshed: RefreshedTokens | null } | null> {
+): Promise<
+  | { kind: "ok"; token: string; refreshed: RefreshedTokens | null }
+  | { kind: "rejected" }
+  | { kind: "unavailable" }
+> {
   if (!options?.forceRefresh) {
     const existing = request.cookies.get(ACCESS_TOKEN_KEY)?.value?.trim();
     if (existing) {
-      return { token: existing, refreshed: null };
+      return { kind: "ok", token: existing, refreshed: null };
     }
   }
 
-  const refreshed = await refreshAccessToken(request);
-  if (!refreshed) {
-    return null;
+  const result = await tryRefreshAccessToken(request);
+  if (result.kind !== "ok") {
+    return result;
   }
 
-  return { token: refreshed.accessToken, refreshed };
+  return {
+    kind: "ok",
+    token: result.tokens.accessToken,
+    refreshed: result.tokens,
+  };
 }

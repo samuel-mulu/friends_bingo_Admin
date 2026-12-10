@@ -16,7 +16,22 @@ export async function GET(request: NextRequest) {
     request.nextUrl.searchParams.get("forceRefresh") === "1";
   const resolved = await resolveRealtimeAccessToken(request, { forceRefresh });
 
-  if (!resolved) {
+  if (resolved.kind === "unavailable") {
+    // Temporary API/network failure (e.g. backend restart). Keep the session
+    // cookies so the client can simply retry; never log the admin out here.
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          statusCode: 503,
+          message: "Realtime token temporarily unavailable",
+        },
+      },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  if (resolved.kind === "rejected") {
     const response = NextResponse.json(
       {
         success: false,
