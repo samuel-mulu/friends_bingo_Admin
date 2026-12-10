@@ -28,7 +28,14 @@ import {
 
 import { getGamesReport } from "@/lib/api/admin";
 import { getApiErrorMessage } from "@/lib/api/errors";
-import type { GamesReportWinner } from "@/lib/api/types";
+import type {
+  GamesReportWinner,
+  GamesReportWinningBall,
+} from "@/lib/api/types";
+import {
+  formatCallOrdinal,
+  formatWinningBall,
+} from "@/lib/admin/format-winning-ball";
 import { adminToast } from "@/lib/admin/admin-toast";
 import { exportGamesReportPdf } from "@/lib/admin/export-games-report-pdf";
 import { formatTelegramWinnerMessage } from "@/lib/admin/format-telegram-winner-message";
@@ -75,6 +82,30 @@ function isChainGameWinnerRow(winner: GamesReportWinner): boolean {
 }
 
 /** BIG_GAME and CHAIN_GAME both report a round number per winning cartela. */
+function WinningBallCell({
+  ball,
+}: {
+  ball: GamesReportWinningBall | null | undefined;
+}) {
+  const label = formatWinningBall(ball);
+  if (!label) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+
+  const callLabel = formatCallOrdinal(ball?.callOrder);
+
+  return (
+    <div className="min-w-[90px]">
+      <span className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-sm font-semibold tabular-nums text-teal-900">
+        {label}
+      </span>
+      {callLabel ? (
+        <div className="mt-0.5 text-xs text-muted-foreground">{callLabel}</div>
+      ) : null}
+    </div>
+  );
+}
+
 function isMultiRoundWinner(winner: GamesReportWinner): boolean {
   return (
     String(winner.category ?? "").toUpperCase() === "BIG_GAME" ||
@@ -556,6 +587,7 @@ export function GamesReportView() {
                       <TableHead>Type</TableHead>
                       <TableHead>Winner</TableHead>
                       <TableHead>Cartela</TableHead>
+                      <TableHead>Winning ball</TableHead>
                       <TableHead className="text-right">Prize share</TableHead>
                       <TableHead>Finished</TableHead>
                       <TableHead className="w-24 text-right">Actions</TableHead>
@@ -628,6 +660,9 @@ export function GamesReportView() {
                               {winner.cartelaNumber != null
                                 ? `#${winner.cartelaNumber}`
                                 : "-"}
+                            </TableCell>
+                            <TableCell>
+                              <WinningBallCell ball={winner.winningBall} />
                             </TableCell>
                             <TableCell className="text-right font-medium">
                               <div>{formatCurrency(winner.prizeAmount)}</div>

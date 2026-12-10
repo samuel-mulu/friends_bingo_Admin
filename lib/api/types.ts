@@ -881,6 +881,15 @@ export interface GamesReportWinner {
   winnerCartelaId: string | null;
   winnerUser: AdminUser | null;
   cartelaNumber: string | number | null;
+  /** Ball that completed the win (per round for chain games); null for older games. */
+  winningBall?: GamesReportWinningBall | null;
+}
+
+export interface GamesReportWinningBall {
+  letter: string;
+  number: number;
+  /** Position of the ball in the game's call sequence (1-based). */
+  callOrder: number | null;
 }
 
 export interface GamesReport {
