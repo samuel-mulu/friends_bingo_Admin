@@ -2,7 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, MessageSquare, RotateCcw, Search, XCircle } from "lucide-react";
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  MessageSquare,
+  RotateCcw,
+  Search,
+  XCircle,
+} from "lucide-react";
 
 import {
   approveDeposit,
@@ -30,6 +38,7 @@ import {
   AdminErrorState,
 } from "@/components/admin/admin-table-state";
 import { useAdminMutation } from "@/lib/admin/use-admin-mutation";
+import { adminToast } from "@/lib/admin/admin-toast";
 import { pendingDepositsCountQueryKey } from "@/lib/admin/use-pending-deposits-count";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -162,6 +171,17 @@ function showReviewActions(deposit: AdminDeposit): boolean {
   return actionableStatuses.has(deposit.status);
 }
 
+/** Transaction numbers are shown in CAPITAL letters for every provider. */
+function depositRefLabel(deposit: AdminDeposit): string {
+  return deposit.transactionRef.toUpperCase();
+}
+
+/** What the player typed, when it differs from the stored (uppercase) ref. */
+function depositTypedRef(deposit: AdminDeposit): string | null {
+  const typed = deposit.verifiedData?.originalTransactionRef?.trim();
+  return typed && typed !== depositRefLabel(deposit) ? typed : null;
+}
+
 export function DepositsManagement() {
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState("");
@@ -176,6 +196,7 @@ export function DepositsManagement() {
   const [toDate, setToDate] = useState("");
   const [approveTarget, setApproveTarget] = useState<AdminDeposit | null>(null);
   const [rejectTarget, setRejectTarget] = useState<AdminDeposit | null>(null);
+  const [copiedRefId, setCopiedRefId] = useState<string | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<{
     id: string;
     name: string;
@@ -258,6 +279,19 @@ export function DepositsManagement() {
       setApproveTarget(null);
     },
   });
+
+  const handleCopyRef = async (deposit: AdminDeposit) => {
+    try {
+      await navigator.clipboard.writeText(depositRefLabel(deposit));
+      setCopiedRefId(deposit.id);
+      window.setTimeout(() => {
+        setCopiedRefId((current) => (current === deposit.id ? null : current));
+      }, 1500);
+      adminToast.success("Transaction number copied.");
+    } catch {
+      adminToast.error("Could not copy the transaction number.");
+    }
+  };
 
   const rejectMutation = useAdminMutation({
     mutationFn: ({
@@ -534,9 +568,32 @@ export function DepositsManagement() {
                         </TableCell>
                         <TableCell>{providerLabel}</TableCell>
                         <TableCell>
-                          <span className="font-sans text-sm tracking-wide text-foreground">
-                            <SlashedZeroText value={deposit.transactionRef} />
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-sans text-sm tracking-wide text-foreground">
+                              <SlashedZeroText value={depositRefLabel(deposit)} />
+                            </span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={`Copy ${depositRefLabel(deposit)}`}
+                              onClick={() => void handleCopyRef(deposit)}
+                            >
+                              {copiedRefId === deposit.id ? (
+                                <Check className="size-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="size-3.5" />
+                              )}
+                            </Button>
+                          </div>
+                          {depositTypedRef(deposit) ? (
+                            <div
+                              className="text-xs text-muted-foreground"
+                              title="Exactly as the player typed it"
+                            >
+                              Typed: {depositTypedRef(deposit)}
+                            </div>
+                          ) : null}
                         </TableCell>
                         <TableCell>
                           {deposit.receiptUrl ? (
@@ -671,7 +728,7 @@ export function DepositsManagement() {
         title="Approve deposit"
         description={
           approveTarget
-            ? `Credit ${formatCurrency(approveTarget.amount)} for ${approveTarget.user.fullName}. Enter the 6-digit approval PIN to approve ${approveTarget.transactionRef} and credit the wallet immediately.`
+            ? `Credit ${formatCurrency(approveTarget.amount)} for ${approveTarget.user.fullName}. Enter the 6-digit approval PIN to approve ${depositRefLabel(approveTarget)} and credit the wallet immediately.`
             : "Approve this deposit."
         }
         confirmLabel="Approve deposit"
@@ -706,7 +763,7 @@ export function DepositsManagement() {
         title="Reject deposit"
         description={
           rejectTarget
-            ? `Reject ${rejectTarget.transactionRef} for ${rejectTarget.user.fullName}. A clear rejection reason will be stored for finance follow-up.`
+            ? `Reject ${depositRefLabel(rejectTarget)} for ${rejectTarget.user.fullName}. A clear rejection reason will be stored for finance follow-up.`
             : "Reject this deposit."
         }
         confirmLabel="Reject deposit"

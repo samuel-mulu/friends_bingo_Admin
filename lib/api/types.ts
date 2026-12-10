@@ -414,6 +414,8 @@ export interface AdminDepositVerifiedData {
   verificationSource?: string;
   decision?: string;
   approvalModeAtSubmit?: string;
+  /** Reference exactly as the player typed it (CBE mobile tokens are case-sensitive). */
+  originalTransactionRef?: string;
 }
 
 export type DepositApprovalMode =

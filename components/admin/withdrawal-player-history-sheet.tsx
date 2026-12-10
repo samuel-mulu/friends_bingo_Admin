@@ -189,7 +189,7 @@ export function WithdrawalPlayerHistorySheet({
                     </a>
                   ) : (
                     <span key="r" className="text-xs text-muted-foreground">
-                      {deposit.transactionRef}
+                      {deposit.transactionRef.toUpperCase()}
                     </span>
                   ),
                   formatDateTime(deposit.createdAt),
