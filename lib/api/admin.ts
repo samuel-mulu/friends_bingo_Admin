@@ -45,6 +45,10 @@ import type {
   UpdateDepositApprovalConfigPayload,
   DepositManualApprovalPinConfig,
   ChangeDepositManualApprovalPinPayload,
+  AdminDepositAccount,
+  AdminDepositAccountsResponse,
+  CreateDepositAccountPayload,
+  UpdateDepositAccountPayload,
   AppDisplayConfig,
   UpdateAppDisplayConfigPayload,
   AppSupportConfig,
@@ -945,6 +949,55 @@ export function changeAdminDepositManualApprovalPin(
   return apiRequest<DepositManualApprovalPinConfig>({
     url: "/admin/deposit-manual-approval-pin/change",
     method: "POST",
+    data: payload,
+  });
+}
+
+export function getAdminDepositAccounts() {
+  return apiRequest<AdminDepositAccountsResponse>({
+    url: "/admin/deposit-accounts",
+    method: "GET",
+  });
+}
+
+export function createAdminDepositAccount(payload: CreateDepositAccountPayload) {
+  return apiRequest<AdminDepositAccount>({
+    url: "/admin/deposit-accounts",
+    method: "POST",
+    data: payload,
+  });
+}
+
+export function updateAdminDepositAccount(
+  id: string,
+  payload: UpdateDepositAccountPayload,
+) {
+  return apiRequest<AdminDepositAccount>({
+    url: `/admin/deposit-accounts/${id}`,
+    method: "PATCH",
+    data: payload,
+  });
+}
+
+export function setAdminDepositAccountStatus(
+  id: string,
+  payload: { isActive: boolean; approvalPin: string },
+) {
+  return apiRequest<AdminDepositAccount>({
+    url: `/admin/deposit-accounts/${id}/status`,
+    method: "PATCH",
+    data: payload,
+  });
+}
+
+export function reorderAdminDepositAccounts(payload: {
+  provider: PaymentProvider;
+  orderedIds: string[];
+  approvalPin: string;
+}) {
+  return apiRequest<AdminDepositAccountsResponse>({
+    url: "/admin/deposit-accounts/reorder",
+    method: "PATCH",
     data: payload,
   });
 }

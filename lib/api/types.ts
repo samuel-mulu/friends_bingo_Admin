@@ -462,6 +462,67 @@ export interface DepositManualApprovalPinConfig {
   storedInDatabase: boolean;
 }
 
+export type DepositAccountStatus = "ACTIVE" | "ACCEPTING" | "RETIRED";
+
+export interface AdminDepositAccount {
+  id: string;
+  provider: PaymentProvider;
+  label: string | null;
+  accountNumber: string;
+  receiverName: string;
+  receiverPhoneLast4: string | null;
+  accountSuffix: string | null;
+  /** Last-4 actually used for local Telebirr checks (explicit or derived). */
+  resolvedReceiverPhoneLast4: string;
+  /** Suffix actually sent to Verify.ET (CBE 8 / BOA 5 digits). */
+  resolvedAccountSuffix: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  deactivatedAt: string | null;
+  status: DepositAccountStatus;
+  /** While ACCEPTING: receipts to this account verify until this time. */
+  acceptedUntil: string | null;
+  updatedAt: string;
+  updatedById: string | null;
+}
+
+export interface AdminDepositAccountsResponse {
+  accounts: AdminDepositAccount[];
+  /** Providers with no saved accounts, still served from server .env. */
+  envFallback: Array<{
+    provider: PaymentProvider;
+    accounts: Array<{
+      label: string | null;
+      accountNumber: string;
+      receiverName: string;
+      receiverPhoneLast4: string;
+      accountSuffix: string | null;
+    }>;
+  }>;
+  retireGraceHours: number;
+}
+
+export interface CreateDepositAccountPayload {
+  provider: PaymentProvider;
+  label?: string;
+  accountNumber: string;
+  receiverName: string;
+  receiverPhoneLast4?: string;
+  accountSuffix?: string;
+  isActive?: boolean;
+  approvalPin: string;
+}
+
+export interface UpdateDepositAccountPayload {
+  label?: string;
+  receiverName?: string;
+  /** Empty string clears it (derived from the number again). */
+  receiverPhoneLast4?: string;
+  /** Empty string clears it (derived from the number again). */
+  accountSuffix?: string;
+  approvalPin: string;
+}
+
 export interface ChangeDepositManualApprovalPinPayload {
   currentPin: string;
   newPin: string;
@@ -732,11 +793,11 @@ export interface CallNumberPayload {
   number: number;
 }
 
-export type FinancialSettlementAccountKey =
-  | "all"
-  | "telebirr_1"
-  | "telebirr_2"
-  | "cbe";
+/**
+ * "all", or a key from the report's settlementAccounts: a receiving-account id,
+ * or a legacy key (telebirr_1, telebirr_2, cbe) while accounts still come from .env.
+ */
+export type FinancialSettlementAccountKey = string;
 
 export interface ReportDateRangeParams {
   from?: string;

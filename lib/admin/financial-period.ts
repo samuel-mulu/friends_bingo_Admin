@@ -1,10 +1,7 @@
 export type FinancialPeriodMode = "daily" | "monthly" | "range";
 
-export type FinancialSettlementAccountFilter =
-  | "all"
-  | "telebirr_1"
-  | "telebirr_2"
-  | "cbe";
+/** "all", or a key from the report's settlementAccounts (receiving-account id). */
+export type FinancialSettlementAccountFilter = string;
 
 /** Local YYYY-MM-DD (avoids UTC shift from toISOString). */
 export function formatLocalDateKey(date: Date): string {
