@@ -17,6 +17,7 @@ import {
 import {
   getSettlementAccountReport,
   getSettlementTransactions,
+  setWithdrawalPayoutAccount,
 } from "@/lib/api/admin";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import type {
@@ -28,17 +29,28 @@ import type {
 import { adminToast } from "@/lib/admin/admin-toast";
 import {
   buildSettlementCsv,
+  defaultSettlementAccountId,
   providerLabels,
+  receivingAccountOptions,
+  settlementAccountOptionLabel,
 } from "@/lib/admin/settlement-accounts";
+import { useAdminMutation } from "@/lib/admin/use-admin-mutation";
+import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
+import {
+  SettlementAccountPicker,
+  useSettlementAccounts,
+} from "@/components/admin/settlement-account-picker";
 import { formatCurrency, formatDateTime } from "@/lib/formatters";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { AdminEmptyState } from "@/components/admin/admin-table-state";
 import { ReportMetricCard } from "@/components/admin/report-metric-card";
+import { SettlementPeriodFilter } from "@/components/admin/settlement-period-filter";
 import {
-  SettlementPeriodFilter,
   settlementPeriodQuery,
+  settlementPeriodRange,
   type SettlementPeriod,
-} from "@/components/admin/settlement-period-filter";
+  type SettlementRange,
+} from "@/lib/admin/settlement-period";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -79,12 +91,12 @@ function netClass(value: string) {
 
 async function fetchAllTransactions<
   T extends SettlementDepositItem | SettlementWithdrawalItem,
->(key: string, period: SettlementPeriod, type: SettlementTransactionType) {
+>(key: string, range: SettlementRange, type: SettlementTransactionType) {
   const items: T[] = [];
   for (let page = 1; page <= EXPORT_MAX_PAGES; page += 1) {
     const result = await getSettlementTransactions<T>(key, {
-      from: period.from || undefined,
-      to: period.to || undefined,
+      from: range.from || undefined,
+      to: range.to || undefined,
       type,
       page,
       pageSize: EXPORT_PAGE_SIZE,
@@ -132,11 +144,11 @@ function SourceTable({
 
 function TransactionsTable({
   accountKey,
-  period,
+  range,
   type,
 }: {
   accountKey: string;
-  period: SettlementPeriod;
+  range: SettlementRange;
   type: SettlementTransactionType;
 }) {
   const [page, setPage] = useState(1);
@@ -148,22 +160,62 @@ function TransactionsTable({
       accountKey,
       "transactions",
       type,
-      period.from,
-      period.to,
+      range.from,
+      range.to,
       page,
     ],
     queryFn: () =>
       getSettlementTransactions<SettlementDepositItem | SettlementWithdrawalItem>(
         accountKey,
         {
-          from: period.from || undefined,
-          to: period.to || undefined,
+          from: range.from || undefined,
+          to: range.to || undefined,
           type,
           page,
           pageSize: PAGE_SIZE,
         },
       ),
     placeholderData: (previous) => previous,
+  });
+
+  // Payouts: show and set the account each one was sent from.
+  const accountsQuery = useSettlementAccounts(type === "withdrawal");
+  const accounts = accountsQuery.data?.accounts ?? [];
+  const accountName = (accountId: string | null) => {
+    const account = accounts.find((entry) => entry.id === accountId);
+    return account ? settlementAccountOptionLabel(account) : null;
+  };
+  const [assignTarget, setAssignTarget] =
+    useState<SettlementWithdrawalItem | null>(null);
+  const [assignChoice, setAssignChoice] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
+  // History: retired accounts are allowed (an old payout may have used one).
+  const assignOptions = assignTarget
+    ? receivingAccountOptions(accounts, assignTarget.provider)
+    : [];
+  const assignValue =
+    assignChoice ??
+    assignTarget?.payoutAccountId ??
+    defaultSettlementAccountId(assignOptions) ??
+    "";
+  const closeAssign = () => {
+    setAssignTarget(null);
+    setAssignChoice(null);
+    setAssignError(null);
+  };
+  const assignMutation = useAdminMutation({
+    mutationFn: (variables: { withdrawalId: string; payoutAccountId: string }) =>
+      setWithdrawalPayoutAccount(
+        variables.withdrawalId,
+        variables.payoutAccountId,
+      ),
+    successMessage: "Payout account saved.",
+    errorMessage: "Could not save the payout account.",
+    invalidateQueryKeys: [
+      ["admin", "reports", "settlement"],
+      ["admin", "withdrawals"],
+    ],
+    onSuccess: closeAssign,
   });
 
   if (query.isError) {
@@ -244,6 +296,7 @@ function TransactionsTable({
               <TableHead>Player</TableHead>
               <TableHead>Sent to</TableHead>
               <TableHead>Approved by</TableHead>
+              <TableHead>Paid from</TableHead>
               <TableHead className="text-right">Amount</TableHead>
             </TableRow>
           </TableHeader>
@@ -274,6 +327,29 @@ function TransactionsTable({
                     ) : null}
                   </TableCell>
                   <TableCell>{withdrawal.approvedBy?.fullName ?? "-"}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {withdrawal.payoutAccountId ? (
+                        <span className="text-xs">
+                          {accountName(withdrawal.payoutAccountId) ?? "Saved account"}
+                        </span>
+                      ) : (
+                        <Badge variant="outline">Unassigned</Badge>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={withdrawal.payoutAccountId ? "ghost" : "outline"}
+                        onClick={() => {
+                          setAssignChoice(null);
+                          setAssignError(null);
+                          setAssignTarget(withdrawal);
+                        }}
+                      >
+                        {withdrawal.payoutAccountId ? "Change" : "Choose account"}
+                      </Button>
+                    </div>
+                  </TableCell>
                   <TableCell className="text-right font-medium">
                     {formatCurrency(withdrawal.amount)}
                   </TableCell>
@@ -286,6 +362,50 @@ function TransactionsTable({
       <AdminPagination
         pagination={query.data.pagination}
         onPageChange={setPage}
+      />
+      <ConfirmActionDialog
+        open={Boolean(assignTarget)}
+        onOpenChange={(open) => {
+          if (!open) {
+            closeAssign();
+          }
+        }}
+        title="Paid from account"
+        description={
+          assignTarget
+            ? `Which ${providerLabels[assignTarget.provider]} account sent ${formatCurrency(assignTarget.amount)} to ${assignTarget.user.fullName}? This only changes the settlement report, not money or balances.`
+            : "Choose the payout account."
+        }
+        confirmLabel="Save"
+        errorMessage={assignError}
+        extraContent={
+          assignTarget ? (
+            <SettlementAccountPicker
+              id="assign-payout-account"
+              label="Paid from account"
+              provider={assignTarget.provider}
+              options={assignOptions}
+              value={assignValue}
+              onChange={setAssignChoice}
+              isLoading={accountsQuery.isLoading}
+              isError={accountsQuery.isError}
+            />
+          ) : null
+        }
+        onConfirm={() => {
+          if (!assignTarget) {
+            return;
+          }
+          if (!assignValue) {
+            setAssignError("Choose the account this payout was sent from.");
+            return;
+          }
+          assignMutation.mutate({
+            withdrawalId: assignTarget.id,
+            payoutAccountId: assignValue,
+          });
+        }}
+        isPending={assignMutation.isPending}
       />
     </div>
   );
@@ -303,7 +423,11 @@ export function SettlementAccountDetail({
   const [isExporting, setIsExporting] = useState(false);
   const basePath = `/reports/financial/settlement/${encodeURIComponent(accountKey)}`;
 
-  const changePeriod = (next: SettlementPeriod) => {
+  const range = settlementPeriodRange(period);
+  const changePeriod = (
+    update: (current: SettlementPeriod) => SettlementPeriod,
+  ) => {
+    const next = update(period);
     setPeriod(next);
     router.replace(`${basePath}${settlementPeriodQuery(next)}`, {
       scroll: false,
@@ -316,13 +440,13 @@ export function SettlementAccountDetail({
       "reports",
       "settlement",
       accountKey,
-      period.from,
-      period.to,
+      range.from,
+      range.to,
     ],
     queryFn: () =>
       getSettlementAccountReport(accountKey, {
-        from: period.from || undefined,
-        to: period.to || undefined,
+        from: range.from || undefined,
+        to: range.to || undefined,
       }),
     placeholderData: (previous) => previous,
   });
@@ -341,10 +465,10 @@ export function SettlementAccountDetail({
     setIsExporting(true);
     try {
       const [deposits, withdrawals] = await Promise.all([
-        fetchAllTransactions<SettlementDepositItem>(accountKey, period, "deposit"),
+        fetchAllTransactions<SettlementDepositItem>(accountKey, range, "deposit"),
         fetchAllTransactions<SettlementWithdrawalItem>(
           accountKey,
-          period,
+          range,
           "withdrawal",
         ),
       ]);
@@ -352,8 +476,8 @@ export function SettlementAccountDetail({
         title: detail.account
           ? `${title} (${providerLabels[detail.account.provider]} ${detail.account.account})`
           : title,
-        from: period.from,
-        to: period.to,
+        from: range.from,
+        to: range.to,
         dailyTotals: detail.dailyTotals,
         deposits,
         withdrawals,
@@ -363,7 +487,7 @@ export function SettlementAccountDetail({
       );
       const link = document.createElement("a");
       link.href = url;
-      link.download = `settlement-${title.replace(/[^\w-]+/g, "_")}-${period.from || "all"}-${period.to || "all"}.csv`;
+      link.download = `settlement-${title.replace(/[^\w-]+/g, "_")}-${range.from || "all"}-${range.to || "all"}.csv`;
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
@@ -570,17 +694,17 @@ export function SettlementAccountDetail({
                 </TabsList>
                 <TabsContent value="deposit">
                   <TransactionsTable
-                    key={`deposit-${period.from}-${period.to}`}
+                    key={`deposit-${range.from}-${range.to}`}
                     accountKey={accountKey}
-                    period={period}
+                    range={range}
                     type="deposit"
                   />
                 </TabsContent>
                 <TabsContent value="withdrawal">
                   <TransactionsTable
-                    key={`withdrawal-${period.from}-${period.to}`}
+                    key={`withdrawal-${range.from}-${range.to}`}
                     accountKey={accountKey}
-                    period={period}
+                    range={range}
                     type="withdrawal"
                   />
                 </TabsContent>

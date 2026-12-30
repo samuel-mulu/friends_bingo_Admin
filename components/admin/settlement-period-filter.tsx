@@ -1,70 +1,38 @@
 "use client";
 
-import {
-  getCurrentMonthKey,
-  getTodayDateKey,
-  monthKeyToRange,
-  shiftDayKey,
-} from "@/lib/admin/financial-period";
-import { ReportDateRangeFilter } from "@/components/admin/report-date-range-filter";
-import { Button } from "@/components/ui/button";
+import type { SetStateAction } from "react";
 
-export type SettlementPeriod = { from: string; to: string };
+import { FinancialPeriodPicker } from "@/components/admin/financial-period-picker";
+import type { SettlementPeriod } from "@/lib/admin/settlement-period";
 
-export function defaultSettlementPeriod(): SettlementPeriod {
-  return monthKeyToRange(getCurrentMonthKey());
-}
+type StringField = "dayKey" | "monthKey" | "rangeFrom" | "rangeTo";
 
-/**
- * Query string for links that keep the selected period. Both keys are always
- * written: empty values mean "all time" (no keys at all means this month).
- */
-export function settlementPeriodQuery(period: SettlementPeriod) {
-  return `?${new URLSearchParams({ from: period.from, to: period.to }).toString()}`;
-}
-
-/** Date range plus quick presets. Empty from/to means all time. */
+/** The financial page's period control, driven by one period object. */
 export function SettlementPeriodFilter({
   period,
   onChange,
 }: {
   period: SettlementPeriod;
-  onChange: (period: SettlementPeriod) => void;
+  onChange: (update: (current: SettlementPeriod) => SettlementPeriod) => void;
 }) {
-  const today = getTodayDateKey();
-  const presets: Array<[string, SettlementPeriod]> = [
-    ["Today", { from: today, to: today }],
-    ["Last 7 days", { from: shiftDayKey(today, -6), to: today }],
-    ["This month", defaultSettlementPeriod()],
-    ["All time", { from: "", to: "" }],
-  ];
+  const setter = (field: StringField) => (action: SetStateAction<string>) =>
+    onChange((current) => ({
+      ...current,
+      [field]: typeof action === "function" ? action(current[field]) : action,
+    }));
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
-        {presets.map(([label, preset]) => (
-          <Button
-            key={label}
-            type="button"
-            size="sm"
-            variant={
-              preset.from === period.from && preset.to === period.to
-                ? "default"
-                : "outline"
-            }
-            onClick={() => onChange(preset)}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
-      <ReportDateRangeFilter
-        from={period.from}
-        to={period.to}
-        onFromChange={(from) => onChange({ ...period, from })}
-        onToChange={(to) => onChange({ ...period, to })}
-        onReset={() => onChange(defaultSettlementPeriod())}
-      />
-    </div>
+    <FinancialPeriodPicker
+      mode={period.mode}
+      setMode={(mode) => onChange((current) => ({ ...current, mode }))}
+      dayKey={period.dayKey}
+      setDayKey={setter("dayKey")}
+      monthKey={period.monthKey}
+      setMonthKey={setter("monthKey")}
+      rangeFrom={period.rangeFrom}
+      setRangeFrom={setter("rangeFrom")}
+      rangeTo={period.rangeTo}
+      setRangeTo={setter("rangeTo")}
+    />
   );
 }

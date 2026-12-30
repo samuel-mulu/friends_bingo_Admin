@@ -25,11 +25,12 @@ import { providerLabels } from "@/lib/admin/settlement-accounts";
 import { formatCurrency } from "@/lib/formatters";
 import { AdminEmptyState } from "@/components/admin/admin-table-state";
 import { ReportMetricCard } from "@/components/admin/report-metric-card";
+import { SettlementPeriodFilter } from "@/components/admin/settlement-period-filter";
 import {
-  SettlementPeriodFilter,
   settlementPeriodQuery,
+  settlementPeriodRange,
   type SettlementPeriod,
-} from "@/components/admin/settlement-period-filter";
+} from "@/lib/admin/settlement-period";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -130,7 +131,11 @@ export function SettlementOverview({
   const [period, setPeriod] = useState(initialPeriod);
   const [showRetired, setShowRetired] = useState(false);
 
-  const changePeriod = (next: SettlementPeriod) => {
+  const range = settlementPeriodRange(period);
+  const changePeriod = (
+    update: (current: SettlementPeriod) => SettlementPeriod,
+  ) => {
+    const next = update(period);
     setPeriod(next);
     router.replace(`/reports/financial/settlement${settlementPeriodQuery(next)}`, {
       scroll: false,
@@ -138,11 +143,11 @@ export function SettlementOverview({
   };
 
   const reportQuery = useQuery({
-    queryKey: settlementReportQueryKey(period.from, period.to),
+    queryKey: settlementReportQueryKey(range.from, range.to),
     queryFn: () =>
       getSettlementReport({
-        from: period.from || undefined,
-        to: period.to || undefined,
+        from: range.from || undefined,
+        to: range.to || undefined,
       }),
     placeholderData: (previous) => previous,
   });

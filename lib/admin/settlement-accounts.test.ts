@@ -126,19 +126,25 @@ describe("buildSettlementCsv", () => {
   });
 });
 
-describe("parseSettlementPeriod", () => {
-  it("reads valid dates, keeps all-time, ignores junk", async () => {
-    const { parseSettlementPeriod } = await import("./settlement-period");
-    expect(parseSettlementPeriod({ from: "2026-12-01", to: "2026-12-31" })).toEqual({
-      from: "2026-12-01",
-      to: "2026-12-31",
-    });
-    expect(parseSettlementPeriod({ from: "", to: "" })).toEqual({ from: "", to: "" });
-    expect(parseSettlementPeriod({ from: "nope", to: ["2026-12-01"] })).toEqual({
-      from: "",
-      to: "",
-    });
-    const thisMonth = parseSettlementPeriod({});
-    expect(thisMonth.from).toMatch(/^\d{4}-\d{2}-01$/);
+describe("settlement period", () => {
+  it("reads the period from the URL like the financial page", async () => {
+    const { parseSettlementPeriod, settlementPeriodQuery, settlementPeriodRange } =
+      await import("./settlement-period");
+
+    const monthly = parseSettlementPeriod({ mode: "monthly", from: "2026-11-01", to: "2026-11-30" });
+    expect(monthly).toMatchObject({ mode: "monthly", monthKey: "2026-11" });
+    expect(settlementPeriodRange(monthly)).toEqual({ from: "2026-11-01", to: "2026-11-30" });
+    expect(settlementPeriodQuery(monthly)).toBe("?mode=monthly&from=2026-11-01&to=2026-11-30");
+
+    const range = parseSettlementPeriod({ mode: "range", from: "2026-12-01", to: "2026-12-10" });
+    expect(settlementPeriodRange(range)).toEqual({ from: "2026-12-01", to: "2026-12-10" });
+
+    const daily = parseSettlementPeriod({ mode: "daily", from: "2026-12-05" });
+    expect(settlementPeriodRange(daily)).toEqual({ from: "2026-12-05", to: "2026-12-05" });
+
+    // Junk falls back to today (daily), like the financial page default.
+    const fallback = parseSettlementPeriod({ mode: "weekly", from: "nope" });
+    expect(fallback.mode).toBe("daily");
+    expect(fallback.dayKey).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });

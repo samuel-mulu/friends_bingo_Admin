@@ -497,6 +497,18 @@ export function markWithdrawalPaid(
   });
 }
 
+/** Set or correct the account a paid withdrawal was sent from (report only). */
+export function setWithdrawalPayoutAccount(
+  withdrawalId: string,
+  payoutAccountId: string,
+) {
+  return apiRequest<{ id: string; payoutAccountId: string }>({
+    url: `/admin/withdrawals/${withdrawalId}/payout-account`,
+    method: "PATCH",
+    data: { payoutAccountId },
+  });
+}
+
 export function getAdminUsers(
   page = 1,
   pageSize = 20,
