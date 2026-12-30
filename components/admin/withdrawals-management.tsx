@@ -27,6 +27,14 @@ import type {
 } from "@/lib/api/types";
 import { formatCurrency, formatDateTime } from "@/lib/formatters";
 import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
+import {
+  SettlementAccountPicker,
+  useSettlementAccounts,
+} from "@/components/admin/settlement-account-picker";
+import {
+  defaultSettlementAccountId,
+  payoutAccountOptions,
+} from "@/lib/admin/settlement-accounts";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { AdminStatusBadge } from "@/components/admin/admin-status-badge";
 import { AdminTableSkeleton } from "@/components/admin/admin-table-skeleton";
@@ -259,6 +267,12 @@ export function WithdrawalsManagement() {
   const [approveUrlError, setApproveUrlError] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<AdminWithdrawal | null>(null);
   const [paidTarget, setPaidTarget] = useState<AdminWithdrawal | null>(null);
+  const [paidError, setPaidError] = useState<string | null>(null);
+  /** The admin's pick, tied to the withdrawal it was made for. */
+  const [payoutChoice, setPayoutChoice] = useState<{
+    withdrawalId: string;
+    accountId: string;
+  } | null>(null);
   const [historyTarget, setHistoryTarget] = useState<AdminWithdrawal | null>(
     null,
   );
@@ -315,20 +329,60 @@ export function WithdrawalsManagement() {
       }),
   });
 
+  const payoutTarget = approveTarget ?? paidTarget;
+  const settlementAccountsQuery = useSettlementAccounts(Boolean(payoutTarget));
+  const payoutOptions = useMemo(
+    () =>
+      payoutTarget
+        ? payoutAccountOptions(
+            settlementAccountsQuery.data?.accounts ?? [],
+            payoutTarget.provider,
+          )
+        : [],
+    [payoutTarget, settlementAccountsQuery.data?.accounts],
+  );
+  const payoutAccountId =
+    payoutTarget && payoutChoice?.withdrawalId === payoutTarget.id
+      ? payoutChoice.accountId
+      : (defaultSettlementAccountId(payoutOptions) ?? "");
+  // Required whenever there is an account to choose; never blocks a payout
+  // when the list failed to load or the method has no saved accounts.
+  const payoutAccountRequired =
+    !settlementAccountsQuery.isError && payoutOptions.length > 0;
+  const payoutAccountMissing = payoutAccountRequired && !payoutAccountId;
+  const payoutAccountPicker = payoutTarget ? (
+    <SettlementAccountPicker
+      id="payout-account"
+      label="Paid from account"
+      provider={payoutTarget.provider}
+      options={payoutOptions}
+      value={payoutAccountId}
+      onChange={(accountId) =>
+        setPayoutChoice({ withdrawalId: payoutTarget.id, accountId })
+      }
+      isLoading={settlementAccountsQuery.isLoading}
+      isError={settlementAccountsQuery.isError}
+      hint="Counts as money out of this account in the settlement report."
+    />
+  ) : null;
+
   const approveMutation = useAdminMutation({
     mutationFn: ({
       withdrawalId,
       payoutTransactionUrl,
+      payoutAccountId,
     }: {
       withdrawalId: string;
       payoutTransactionUrl: string;
-    }) => approveWithdrawal(withdrawalId, payoutTransactionUrl),
+      payoutAccountId?: string;
+    }) => approveWithdrawal(withdrawalId, payoutTransactionUrl, payoutAccountId),
     successMessage: "Withdrawal approved and paid out.",
     errorMessage: "The withdrawal could not be approved.",
     invalidateQueryKeys: [["admin", "withdrawals"], pendingWithdrawalsCountQueryKey],
     onSuccess: () => {
       setApproveTarget(null);
       setApproveUrlError(null);
+      setPayoutChoice(null);
     },
   });
 
@@ -352,15 +406,19 @@ export function WithdrawalsManagement() {
     mutationFn: ({
       withdrawalId,
       payoutRef,
+      payoutAccountId,
     }: {
       withdrawalId: string;
       payoutRef?: string;
-    }) => markWithdrawalPaid(withdrawalId, payoutRef),
+      payoutAccountId?: string;
+    }) => markWithdrawalPaid(withdrawalId, payoutRef, payoutAccountId),
     successMessage: "Withdrawal marked as paid.",
     errorMessage: "The payout could not be marked as paid.",
     invalidateQueryKeys: [["admin", "withdrawals"], pendingWithdrawalsCountQueryKey],
     onSuccess: () => {
       setPaidTarget(null);
+      setPaidError(null);
+      setPayoutChoice(null);
     },
   });
 
@@ -725,6 +783,7 @@ export function WithdrawalsManagement() {
           if (!open) {
             setApproveTarget(null);
             setApproveUrlError(null);
+            setPayoutChoice(null);
           }
         }}
         title="Approve and pay withdrawal"
@@ -740,6 +799,7 @@ export function WithdrawalsManagement() {
           required: true,
         }}
         errorMessage={approveUrlError}
+        extraContent={payoutAccountPicker}
         onConfirm={(value) => {
           if (!approveTarget) {
             return;
@@ -752,11 +812,16 @@ export function WithdrawalsManagement() {
             );
             return;
           }
+          if (payoutAccountMissing) {
+            setApproveUrlError("Choose the account this payout was sent from.");
+            return;
+          }
 
           setApproveUrlError(null);
           approveMutation.mutate({
             withdrawalId: approveTarget.id,
             payoutTransactionUrl,
+            payoutAccountId: payoutAccountId || undefined,
           });
         }}
         isPending={approveMutation.isPending}
@@ -800,6 +865,8 @@ export function WithdrawalsManagement() {
         onOpenChange={(open) => {
           if (!open) {
             setPaidTarget(null);
+            setPaidError(null);
+            setPayoutChoice(null);
           }
         }}
         title="Mark withdrawal paid"
@@ -813,14 +880,22 @@ export function WithdrawalsManagement() {
           label: "Payout reference",
           placeholder: "Optional bank or transfer reference",
         }}
+        errorMessage={paidError}
+        extraContent={payoutAccountPicker}
         onConfirm={(value) => {
           if (!paidTarget) {
             return;
           }
+          if (payoutAccountMissing) {
+            setPaidError("Choose the account this payout was sent from.");
+            return;
+          }
 
+          setPaidError(null);
           markPaidMutation.mutate({
             withdrawalId: paidTarget.id,
             payoutRef: value?.trim() || undefined,
+            payoutAccountId: payoutAccountId || undefined,
           });
         }}
         isPending={markPaidMutation.isPending}

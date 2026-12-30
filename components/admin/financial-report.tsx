@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bar,
@@ -23,6 +24,7 @@ import {
   Coins,
   CreditCard,
   Download,
+  Landmark,
   Loader2,
   MinusCircle,
   Plus,
@@ -352,6 +354,17 @@ export function FinancialReportView() {
           >
             <CreditCard className="size-4" />
             Settlement accounts
+          </Button>
+          <Button asChild variant="outline">
+            <Link
+              href={`/reports/financial/settlement?${new URLSearchParams({
+                from,
+                to,
+              }).toString()}`}
+            >
+              <Landmark className="size-4" />
+              Settlement report
+            </Link>
           </Button>
           <Button
             type="button"

@@ -607,6 +607,8 @@ export interface AdminDeposit {
   verifiedData?: AdminDepositVerifiedData | null;
   approvalSource: WithdrawalApprovalSource | null;
   approvedBy: WithdrawalApprover | null;
+  /** Receiving account the money arrived in (settlement report); null when unknown. */
+  receivingAccountId?: string | null;
   createdAt: string;
   verifiedAt: string | null;
   updatedAt: string;
@@ -637,10 +639,118 @@ export interface AdminWithdrawal {
   approvalSource: WithdrawalApprovalSource | null;
   approvedBy: WithdrawalApprover | null;
   approvedAt: string | null;
+  /** Our account the payout was sent from (settlement report); null when not recorded. */
+  payoutAccountId?: string | null;
   createdAt: string;
   updatedAt: string;
   paidAt: string | null;
   user: AdminUser;
+}
+
+/** Money in and out of one receiving account (or the unassigned bucket). */
+export interface SettlementTotals {
+  depositsTotal: string;
+  depositCount: number;
+  withdrawalsTotal: string;
+  withdrawalCount: number;
+  /** Deposits in minus withdrawals paid out. */
+  net: string;
+}
+
+export interface SettlementAccountInfo {
+  /** Receiving-account id (or a legacy env key while a provider has no saved accounts). */
+  key: string;
+  id: string | null;
+  label: string;
+  account: string;
+  provider: PaymentProvider;
+  isActive: boolean;
+  deactivatedAt: string | null;
+}
+
+export type SettlementAccountRow = SettlementAccountInfo & SettlementTotals;
+
+export type SettlementProviderTotals = SettlementTotals & {
+  provider: PaymentProvider;
+};
+
+/** 'unassigned' is the bucket for money not tied to an account. */
+export const UNASSIGNED_SETTLEMENT_KEY = "unassigned";
+
+export interface SettlementSummaryReport {
+  from: string | null;
+  to: string | null;
+  accounts: SettlementAccountRow[];
+  unassigned: SettlementTotals & {
+    key: typeof UNASSIGNED_SETTLEMENT_KEY;
+    byProvider: SettlementProviderTotals[];
+  };
+  totals: SettlementTotals;
+}
+
+export interface SettlementDailyTotals extends SettlementTotals {
+  date: string;
+}
+
+export interface SettlementSourceTotal {
+  source: WithdrawalApprovalSource | "UNKNOWN";
+  total: string;
+  count: number;
+}
+
+export interface SettlementAccountDetailReport {
+  key: string;
+  /** null for the unassigned bucket. */
+  account: SettlementAccountInfo | null;
+  from: string | null;
+  to: string | null;
+  summary: SettlementTotals;
+  /** Unassigned bucket only: split by payment method. */
+  byProvider: SettlementProviderTotals[] | null;
+  dailyTotals: SettlementDailyTotals[];
+  approvalSources: {
+    deposits: SettlementSourceTotal[];
+    withdrawals: SettlementSourceTotal[];
+  };
+}
+
+export type SettlementTransactionType = "deposit" | "withdrawal";
+
+export interface SettlementTransactionUser {
+  id: string;
+  fullName: string;
+  phoneNumber: string;
+}
+
+export interface SettlementDepositItem {
+  id: string;
+  provider: PaymentProvider;
+  amount: string;
+  transactionRef: string;
+  verifiedAt: string | null;
+  createdAt: string;
+  approvalSource: WithdrawalApprovalSource | null;
+  receivingAccountId: string | null;
+  /** stored: linked at approval or by the backfill; inferred: matched when the report ran. */
+  attribution: "stored" | "inferred";
+  approvedBy: WithdrawalApprover | null;
+  user: SettlementTransactionUser;
+}
+
+export interface SettlementWithdrawalItem {
+  id: string;
+  provider: PaymentProvider;
+  amount: string;
+  receiverPhone: string | null;
+  receiverAccount: string | null;
+  paidAt: string | null;
+  createdAt: string;
+  approvalSource: WithdrawalApprovalSource | null;
+  payoutAccountId: string | null;
+  payoutTransactionUrl: string | null;
+  payoutRef: string | null;
+  approvedBy: WithdrawalApprover | null;
+  user: SettlementTransactionUser;
 }
 
 export type GameStatus =

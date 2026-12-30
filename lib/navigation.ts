@@ -45,6 +45,10 @@ export const adminSecondaryNavigation: NavigationItem[] = [
 ];
 
 export function pageTitleFromPath(pathname: string) {
+  if (pathname.startsWith("/reports/financial/settlement")) {
+    return "Settlement Accounts";
+  }
+
   if (pathname.startsWith("/reports/financial")) {
     return "Financial Reports";
   }

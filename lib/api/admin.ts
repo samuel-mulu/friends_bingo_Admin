@@ -37,6 +37,11 @@ import type {
   SessionWinnerResultsResponse,
   CreateGamePayload,
   FinancialReport,
+  SettlementAccountDetailReport,
+  SettlementDepositItem,
+  SettlementSummaryReport,
+  SettlementTransactionType,
+  SettlementWithdrawalItem,
   GameRuleSummary,
   GamesReport,
   LoginPayload,
@@ -98,6 +103,47 @@ export function getHouseChampions(params: HouseChampionsQueryParams = {}) {
 export function getFinancialReport(params: ReportDateRangeParams) {
   return apiRequest<FinancialReport>({
     url: "/admin/reports/financial",
+    method: "GET",
+    params,
+  });
+}
+
+export interface SettlementReportParams {
+  from?: string;
+  to?: string;
+}
+
+export function getSettlementReport(params: SettlementReportParams) {
+  return apiRequest<SettlementSummaryReport>({
+    url: "/admin/reports/settlement",
+    method: "GET",
+    params,
+  });
+}
+
+export function getSettlementAccountReport(
+  key: string,
+  params: SettlementReportParams,
+) {
+  return apiRequest<SettlementAccountDetailReport>({
+    url: `/admin/reports/settlement/${encodeURIComponent(key)}`,
+    method: "GET",
+    params,
+  });
+}
+
+export function getSettlementTransactions<
+  T extends SettlementDepositItem | SettlementWithdrawalItem,
+>(
+  key: string,
+  params: SettlementReportParams & {
+    type: SettlementTransactionType;
+    page: number;
+    pageSize: number;
+  },
+) {
+  return apiPaginatedRequest<T>({
+    url: `/admin/reports/settlement/${encodeURIComponent(key)}/transactions`,
     method: "GET",
     params,
   });
@@ -337,11 +383,15 @@ export function getAdminDeposits(
   });
 }
 
-export function approveDeposit(depositId: string, approvalPin: string) {
+export function approveDeposit(
+  depositId: string,
+  approvalPin: string,
+  receivingAccountId?: string,
+) {
   return apiRequest<AdminDeposit>({
     url: `/admin/deposits/${depositId}/approve`,
     method: "PATCH",
-    data: { approvalPin },
+    data: { approvalPin, receivingAccountId: receivingAccountId || undefined },
   });
 }
 
@@ -412,11 +462,15 @@ export function getGeezSmsBalance() {
 export function approveWithdrawal(
   withdrawalId: string,
   payoutTransactionUrl: string,
+  payoutAccountId?: string,
 ) {
   return apiRequest<AdminWithdrawal>({
     url: `/admin/withdrawals/${withdrawalId}/approve`,
     method: "PATCH",
-    data: { payoutTransactionUrl: payoutTransactionUrl.trim() },
+    data: {
+      payoutTransactionUrl: payoutTransactionUrl.trim(),
+      payoutAccountId: payoutAccountId || undefined,
+    },
   });
 }
 
@@ -428,11 +482,18 @@ export function rejectWithdrawal(withdrawalId: string, adminNote: string) {
   });
 }
 
-export function markWithdrawalPaid(withdrawalId: string, payoutRef?: string) {
+export function markWithdrawalPaid(
+  withdrawalId: string,
+  payoutRef?: string,
+  payoutAccountId?: string,
+) {
   return apiRequest<AdminWithdrawal>({
     url: `/admin/withdrawals/${withdrawalId}/mark-paid`,
     method: "PATCH",
-    data: { payoutRef: payoutRef?.trim() || undefined },
+    data: {
+      payoutRef: payoutRef?.trim() || undefined,
+      payoutAccountId: payoutAccountId || undefined,
+    },
   });
 }
 

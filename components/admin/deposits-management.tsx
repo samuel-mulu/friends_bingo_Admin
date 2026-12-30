@@ -28,6 +28,15 @@ import type {
 } from "@/lib/api/types";
 import { formatCurrency, formatDateTime } from "@/lib/formatters";
 import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
+import {
+  AUTO_SETTLEMENT_ACCOUNT,
+  SettlementAccountPicker,
+  useSettlementAccounts,
+} from "@/components/admin/settlement-account-picker";
+import {
+  defaultSettlementAccountId,
+  receivingAccountOptions,
+} from "@/lib/admin/settlement-accounts";
 import { PlayerSendFeedbackDialog } from "@/components/admin/player-send-feedback-dialog";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { AdminStatusBadge } from "@/components/admin/admin-status-badge";
@@ -195,6 +204,11 @@ export function DepositsManagement() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [approveTarget, setApproveTarget] = useState<AdminDeposit | null>(null);
+  /** The admin's pick, tied to the deposit it was made for. */
+  const [receivingChoice, setReceivingChoice] = useState<{
+    depositId: string;
+    accountId: string;
+  } | null>(null);
   const [rejectTarget, setRejectTarget] = useState<AdminDeposit | null>(null);
   const [copiedRefId, setCopiedRefId] = useState<string | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<{
@@ -264,19 +278,41 @@ export function DepositsManagement() {
     }
   }, [depositsQuery.data?.summary?.providers]);
 
+  const settlementAccountsQuery = useSettlementAccounts(Boolean(approveTarget));
+  const receivingOptions = useMemo(
+    () =>
+      approveTarget
+        ? receivingAccountOptions(
+            settlementAccountsQuery.data?.accounts ?? [],
+            approveTarget.provider,
+          )
+        : [],
+    [approveTarget, settlementAccountsQuery.data?.accounts],
+  );
+  // Default: the only active account; with several (Telebirr) the server
+  // detects it from the receipt unless the admin picks one.
+  const receivingAccountId =
+    approveTarget && receivingChoice?.depositId === approveTarget.id
+      ? receivingChoice.accountId
+      : (defaultSettlementAccountId(receivingOptions) ??
+        AUTO_SETTLEMENT_ACCOUNT);
+
   const approveMutation = useAdminMutation({
     mutationFn: ({
       depositId,
       approvalPin,
+      receivingAccountId,
     }: {
       depositId: string;
       approvalPin: string;
-    }) => approveDeposit(depositId, approvalPin),
+      receivingAccountId?: string;
+    }) => approveDeposit(depositId, approvalPin, receivingAccountId),
     successMessage: "Deposit approved.",
     errorMessage: "The deposit could not be approved.",
     invalidateQueryKeys: [["admin", "deposits"], pendingDepositsCountQueryKey],
     onSuccess: () => {
       setApproveTarget(null);
+      setReceivingChoice(null);
     },
   });
 
@@ -723,6 +759,7 @@ export function DepositsManagement() {
         onOpenChange={(open) => {
           if (!open) {
             setApproveTarget(null);
+            setReceivingChoice(null);
           }
         }}
         title="Approve deposit"
@@ -740,6 +777,24 @@ export function DepositsManagement() {
           maxLength: 6,
           inputType: "password",
         }}
+        extraContent={
+          approveTarget ? (
+            <SettlementAccountPicker
+              id="receiving-account"
+              label="Received in account"
+              provider={approveTarget.provider}
+              options={receivingOptions}
+              value={receivingAccountId}
+              onChange={(accountId) =>
+                setReceivingChoice({ depositId: approveTarget.id, accountId })
+              }
+              isLoading={settlementAccountsQuery.isLoading}
+              isError={settlementAccountsQuery.isError}
+              allowAuto
+              hint="Counts as money into this account in the settlement report."
+            />
+          ) : null
+        }
         onConfirm={(value) => {
           if (!approveTarget || !value?.trim()) {
             return;
@@ -748,6 +803,10 @@ export function DepositsManagement() {
           approveMutation.mutate({
             depositId: approveTarget.id,
             approvalPin: value.trim(),
+            receivingAccountId:
+              receivingAccountId === AUTO_SETTLEMENT_ACCOUNT
+                ? undefined
+                : receivingAccountId,
           });
         }}
         isPending={approveMutation.isPending}
